@@ -2,6 +2,9 @@
 
 ## [Unreleased][unreleased]
 
+- Simplify section loading, make order of sections deterministic
+- Load only `<section>.js` and `<section>.<mode>.js`, ignore other file names
+
 ## [4.0.0-prerelease.2][] - 2025-03-07
 
 - Optimize codebase
