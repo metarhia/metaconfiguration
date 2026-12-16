@@ -2,6 +2,9 @@
 
 const { test } = require('node:test');
 const { rejects, deepStrictEqual } = require('node:assert');
+const fsp = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
 const vm = require('node:vm');
 
 const metautil = require('metautil');
@@ -104,4 +107,20 @@ test('Custom context with process', async () => {
 test('Empty config directory', async () => {
   const config = await Config.create('./examples/example6');
   deepStrictEqual(config, {});
+});
+
+test('Unsupported file names are ignored', async (t) => {
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'metaconfiguration-'));
+  t.after(() => fsp.rm(dir, { recursive: true }));
+  const supported = ['a.js', 'b.js', 'b.test.js'];
+  const unsupported = ['.test.js', 'a..js', 'a.b.test.js', 'a.json', 'js'];
+  for (const file of [...supported, ...unsupported]) {
+    await fsp.writeFile(path.join(dir, file), `({ file: '${file}' });\n`);
+  }
+
+  const base = await Config.create(dir);
+  assertConfig(base, { a: { file: 'a.js' }, b: { file: 'b.js' } });
+
+  const config = await Config.create(dir, { mode: 'test' });
+  assertConfig(config, { a: { file: 'a.js' }, b: { file: 'b.test.js' } });
 });
