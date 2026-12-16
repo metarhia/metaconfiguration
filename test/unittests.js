@@ -1,96 +1,76 @@
 'use strict';
 
 const { test } = require('node:test');
-const { strictEqual, rejects, deepStrictEqual } = require('node:assert');
+const { rejects, deepStrictEqual } = require('node:assert');
 const vm = require('node:vm');
 
 const metautil = require('metautil');
 const { Config } = require('../config.js');
 
-const createDurationContext = () => {
-  const context = { duration: metautil.duration };
-  vm.createContext(context);
-  return context;
+const SERVER = { transport: 'http', address: '127.0.0.1', ports: 80 };
+
+const createDurationContext = () =>
+  vm.createContext({ duration: metautil.duration });
+
+// Sections are created in another realm, so their prototypes differ from ours
+const assertConfig = (config, expected) => {
+  deepStrictEqual(structuredClone(config), expected);
 };
 
 test('Config basic loading', async () => {
   const config = await Config.create('./examples/example1');
-  strictEqual(config.server.transport, 'http');
-  strictEqual(config.server.address, '127.0.0.1');
-  strictEqual(config.server.ports, 80);
+  assertConfig(config, { server: SERVER });
 });
 
-test('Config factory method', async () => {
-  const config = await Config.create('./examples/example1');
-  strictEqual(config.server.transport, 'http');
-  strictEqual(config.server.address, '127.0.0.1');
-  strictEqual(config.server.ports, 80);
+test('Compatibility with async constructor', async () => {
+  const config = await new Config('./examples/example1');
+  assertConfig(config, { server: SERVER });
 });
 
 test('Server with logger', async () => {
   const context = createDurationContext();
-  const options = { context };
-  const config = await Config.create('./examples/example2', options);
-
-  strictEqual(config.server.transport, 'http');
-  strictEqual(config.server.address, '127.0.0.1');
-  strictEqual(config.server.ports, 80);
-
-  strictEqual(config.logger.enabled, true);
-  strictEqual(config.logger.keepDays, 100);
-  strictEqual(config.logger.writeInterval, 3000);
-  strictEqual(config.logger.writeBuffer, 65536);
-  const { toStdout } = config.logger;
-  strictEqual(toStdout.length, 3);
-  strictEqual(toStdout[0], 'system');
-  strictEqual(toStdout[1], 'fatal');
-  strictEqual(toStdout[2], 'error');
+  const config = await Config.create('./examples/example2', { context });
+  assertConfig(config, {
+    logger: {
+      enabled: true,
+      keepDays: 100,
+      writeInterval: 3000,
+      writeBuffer: 65536,
+      toStdout: ['system', 'fatal', 'error'],
+    },
+    server: SERVER,
+  });
 });
 
 test('Application server with test mode', async () => {
   const context = createDurationContext();
   const options = { context, mode: 'test' };
   const config = await Config.create('./examples/example3', options);
-
-  strictEqual(config.application.name, 'Application name');
-
-  strictEqual(config.gateway.host, '10.0.0.1');
-  strictEqual(config.gateway.port, 2000);
-
-  const { internal, external } = config.dependencies;
-  strictEqual(internal.length, 3);
-  strictEqual(internal[0], 'fs');
-  strictEqual(internal[1], 'path');
-  strictEqual(internal[2], 'http');
-  strictEqual(external.length, 3);
-  strictEqual(external[0], 'metautil');
-  strictEqual(external[1], 'metasync');
-  strictEqual(external[2], 'eslint');
-
-  strictEqual(config.server.transport, 'http');
-  strictEqual(config.server.address, '127.0.0.1');
-  strictEqual(config.server.ports, 8080);
-
-  strictEqual(config.timeouts.cache, 30000);
-  strictEqual(config.timeouts.reply, 5000);
-  strictEqual(config.timeouts.query, 3000);
+  assertConfig(config, {
+    application: { name: 'Application name' },
+    dependencies: {
+      internal: ['fs', 'path', 'http'],
+      external: ['metautil', 'metasync', 'eslint'],
+    },
+    gateway: { host: '10.0.0.1', port: 2000 },
+    server: { ...SERVER, ports: 8080 },
+    timeouts: { cache: 30000, reply: 5000, query: 3000 },
+  });
 });
 
 test('Application server with debug mode', async () => {
   const context = createDurationContext();
   const options = { context, mode: 'debug' };
   const config = await Config.create('./examples/example3', options);
-
-  strictEqual(config.application.name, 'Application name: Debug mode');
-
-  const { internal } = config.dependencies;
-  strictEqual(internal.length, 5);
-  strictEqual(internal[3], 'v8');
-  strictEqual(internal[4], 'timers');
-
-  strictEqual(config.server.transport, 'http');
-  strictEqual(config.server.address, '127.0.0.1');
-  strictEqual(config.server.ports, 80);
+  assertConfig(config, {
+    application: { name: 'Application name: Debug mode' },
+    dependencies: {
+      internal: ['fs', 'path', 'http', 'v8', 'timers'],
+      external: ['metautil', 'metasync', 'eslint'],
+    },
+    server: SERVER,
+    timeouts: { cache: 30000, reply: 5000, query: 3000 },
+  });
 });
 
 test('Incorrect path error', async () => {
@@ -100,29 +80,25 @@ test('Incorrect path error', async () => {
 test('Specified sections filters correctly', async () => {
   const options = { names: ['application', 'gateway'] };
   const config = await Config.create('./examples/example3', options);
-  strictEqual(config.application.name, 'Application name');
-  strictEqual(config.server, undefined);
-  strictEqual(config.dependencies, undefined);
-  strictEqual(config.timeouts, undefined);
+  assertConfig(config, { application: { name: 'Application name' } });
 });
 
 test('Specified sections with mode', async () => {
   const options = { mode: 'test', names: ['application', 'gateway'] };
   const config = await Config.create('./examples/example3', options);
-  strictEqual(config.application.name, 'Application name');
-  strictEqual(config.gateway.host, '10.0.0.1');
-  strictEqual(config.gateway.port, 2000);
-  strictEqual(config.server, undefined);
-  strictEqual(config.dependencies, undefined);
+  assertConfig(config, {
+    application: { name: 'Application name' },
+    gateway: { host: '10.0.0.1', port: 2000 },
+  });
 });
 
-test('Compatibility with old signature', async () => {
-  const context = { process };
-  vm.createContext(context);
+test('Custom context with process', async () => {
+  const context = vm.createContext({ process });
   const options = { context, mode: 'test' };
   const config = await Config.create('./examples/example5', options);
-  strictEqual(config.application.name, 'Application name');
-  strictEqual(config.application.user, process.env.USER);
+  assertConfig(config, {
+    application: { name: 'Application name', user: process.env.USER },
+  });
 });
 
 test('Empty config directory', async () => {
